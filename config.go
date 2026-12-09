@@ -75,7 +75,7 @@ func defaultDownloadDir() string {
 }
 
 func loadConfig() {
-	c := &Config{Port: 8750, Theme: "pitch-black", UseUPnP: true, LinkMode: "auto", DownloadDir: defaultDownloadDir()}
+	c := &Config{Port: 8750, Theme: "xp", UseUPnP: true, LinkMode: "auto", DownloadDir: defaultDownloadDir()}
 	if b, err := os.ReadFile(filepath.Join(appDataDir(), "config.json")); err == nil {
 		json.Unmarshal(b, c)
 	}

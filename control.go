@@ -166,6 +166,17 @@ func callRPC(method string, a rpcArgs) (any, error) {
 		}
 		go syncExposure()
 		return s.ID, nil
+	case "setShareUpload":
+		s := findShare(a.ID)
+		if s == nil {
+			return nil, errors.New("this share has ended")
+		}
+		s.allowUp.Store(a.On)
+		return true, nil
+	case "recvUpState":
+		return recvUpState(a.Code)
+	case "recvSend":
+		return recvSend(a.Code, a.Paths)
 	case "stopShare":
 		stopShare(a.ID)
 		go syncExposure()
@@ -570,7 +581,7 @@ func buildState() map[string]any {
 		s.chat.mu.Unlock()
 		so = append(so, map[string]any{
 			"id": s.ID, "name": s.Name, "count": len(s.Files), "total": s.Total, "links": links, "best": bestURL,
-			"allowUpload": s.AllowUpload, "visits": s.hits.Load(), "sent": s.bytes.Load(), "speed": s.Speed(),
+			"allowUpload": s.allowUp.Load(), "visits": s.hits.Load(), "sent": s.bytes.Load(), "speed": s.Speed(),
 			"active": s.active.Load(), "received": recv, "roots": s.Roots, "chat": chatSeq, "connected": s.connected(),
 		})
 	}

@@ -67,7 +67,7 @@ type Share struct {
 	Roots       []string
 	Files       []*SFile
 	Total       int64
-	AllowUpload bool
+	allowUp     atomic.Bool // receivers may send files back (the sharer can change it any time)
 	Created     time.Time
 	Received    []string
 	recvMu      sync.Mutex
@@ -276,7 +276,8 @@ func createShare(roots []string, allowUpload bool) (*Share, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Share{ID: randToken(6), Token: randToken(12), Name: shareName(roots), Roots: roots, Files: files, Total: total, AllowUpload: allowUpload, Created: time.Now(), chat: newChat("")}
+	s := &Share{ID: randToken(6), Token: randToken(12), Name: shareName(roots), Roots: roots, Files: files, Total: total, Created: time.Now(), chat: newChat("")}
+	s.allowUp.Store(allowUpload)
 	sharesMu.Lock()
 	shares[s.Token] = s
 	sharesMu.Unlock()
@@ -297,4 +298,15 @@ func getShare(token string) *Share {
 	sharesMu.RLock()
 	defer sharesMu.RUnlock()
 	return shares[token]
+}
+
+func findShare(id string) *Share {
+	sharesMu.RLock()
+	defer sharesMu.RUnlock()
+	for _, s := range shares {
+		if s.ID == id {
+			return s
+		}
+	}
+	return nil
 }

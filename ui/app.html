@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="pitch-black">
+<html lang="en" data-theme="xp">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -77,7 +77,7 @@
         <div class="share" id="ph-live" hidden>
           <div class="qr"><img alt="QR code to send files from a phone"></div>
           <div class="share-body">
-            <div class="share-title"><h3>Receive from phone</h3><div class="row gap"><button class="btn small" id="ph-folder" title="Open the folder phone files are saved in">Open folder</button><button class="btn small" id="ph-renew" title="Make a new QR code. The current one stops working">New link</button><button class="btn small danger" id="ph-stop">Stop receiving</button></div></div>
+            <div class="share-title"><h3>Receive from phone</h3><div class="row gap"><button class="btn small danger" id="ph-stop">Stop receiving</button><button type="button" class="btn icon more" data-more title="More" aria-label="More actions" aria-haspopup="menu" aria-expanded="false">⋮</button><span class="more-src" hidden><button class="btn small" id="ph-folder">Open folder</button><button class="btn small" id="ph-renew">New QR code…</button></span></div></div>
             <div class="seg" id="ph-seg"></div>
             <div class="link"><input readonly spellcheck="false" id="ph-url"><button class="btn" id="ph-copy">Copy link</button></div>
             <div class="note" id="ph-note"></div>
@@ -104,10 +104,13 @@
         <div class="row between wrap gap">
           <span class="muted tnum" id="rc-selsum"></span>
           <div class="row gap wrap">
-            <button class="btn" id="rc-browser" title="Download in your web browser instead">Browser download</button>
-            <button class="btn" id="rc-idm" hidden title="Send the selected files to Internet Download Manager">Download with IDM</button>
             <button class="btn primary" id="rc-dl">Download</button>
+            <button type="button" class="btn icon more" data-more title="More" aria-label="More actions" aria-haspopup="menu" aria-expanded="false">⋮</button><span class="more-src" hidden><button class="btn" id="rc-browser">Download in my browser</button><button class="btn" id="rc-idm" hidden>Download with IDM</button></span>
           </div>
+        </div>
+        <div class="rc-up" id="rc-up" hidden>
+          <div class="row between wrap gap"><span id="rc-up-msg"></span><button class="btn small" id="rc-up-btn">Send files…</button></div>
+          <div class="bar" id="rc-up-bar" hidden><i></i></div>
         </div>
       </div>
       <div id="rc-list" class="stack"></div>

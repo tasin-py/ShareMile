@@ -181,7 +181,7 @@ function renderShares(list) {
       c.innerHTML = `<div class="share">
         <div class="qr"><img alt="QR code"></div>
         <div class="share-body">
-          <div class="share-title"><h3></h3><div class="row gap"><button class="btn small chat-btn" data-act="chat" title="Chat with people who open this link"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>Chat<span class="badge"></span></button><button class="btn small" data-act="nearby" title="Send to a PC on the same Wi-Fi or network">Send to device</button><button class="btn small" data-act="renew" title="Make a new link. The current one stops working">New link</button><button class="btn small danger" data-act="stop">Stop sharing</button></div></div>
+          <div class="share-title"><h3></h3><div class="row gap"><button class="btn small chat-btn" data-act="chat" title="Chat with people who open this link"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>Chat<span class="badge"></span></button><button class="btn small danger" data-act="stop">Stop sharing</button><button type="button" class="btn icon more" data-more title="More" aria-label="More actions" aria-haspopup="menu" aria-expanded="false">⋮</button><span class="more-src" hidden><button class="btn small" data-act="nearby">Send to a device nearby…</button><button class="btn small" data-act="renew">New link…</button></span></div></div>
           <div class="seg"></div>
           <div class="link"><input readonly spellcheck="false"><button class="btn" data-act="copy">Copy link</button><button class="btn" data-act="open" title="Open in browser">Open</button></div>
           <div class="note"></div>
@@ -192,8 +192,15 @@ function renderShares(list) {
             <span>Speed <b class="stat-speed" data-f="speed"></b></span>
             <span data-f="conn" hidden>Connected with <b class="conn"></b></span>
           </div>
+          <label class="check up-check"><input type="checkbox" data-act="up"><span></span>Let receivers send files back to me</label>
           <div class="recv" hidden></div>
         </div></div>`;
+      $('[data-act=up]', c).onchange = async e => {
+        const on = e.target.checked;
+        c._upAt = Date.now();
+        try { await rpc('setShareUpload', {id: s.id, on}); toast(on ? 'Receivers can now send you files' : 'Receivers can no longer send you files'); await refresh(); }
+        catch (err) { e.target.checked = !on; toast(err.message, true); }
+      };
       $('[data-act=stop]', c).onclick = e => busyBtn(e.currentTarget, async () => { await rpc('stopShare', {id: s.id}); await refresh(); });
       $('[data-act=renew]', c).onclick = async e => {
         const b = e.currentTarget;
@@ -261,10 +268,13 @@ function renderShares(list) {
     const conn = (s.connected || []).join(', ');
     f('conn').hidden = !conn;
     if ($('b', f('conn')).textContent !== conn) $('b', f('conn')).textContent = conn;
+    const upBox = $('[data-act=up]', c);
+    if (!c._upAt || Date.now() - c._upAt > 3000) upBox.checked = !!s.allowUpload;
     const recv = $('.recv', c);
-    if (s.allowUpload) {
-      recv.hidden = false;
-      const k = String(s.received ? s.received.length : 0);
+    const got = s.received ? s.received.length : 0;
+    recv.hidden = !s.allowUpload && !got;
+    if (!recv.hidden) {
+      const k = got + '|' + s.allowUpload;
       if (recv.dataset.k !== k) {
         recv.dataset.k = k;
         recv.innerHTML = s.received && s.received.length
@@ -292,10 +302,7 @@ function renderHosted(list) {
         <div class="code" data-f="code"></div>
         <div class="row gap wrap" style="margin-top:10px">
           <button class="btn primary small" data-act="copy">Copy code</button>
-          <button class="btn small" data-act="pause"></button>
-          <button class="btn small" data-act="rescan"><span class="spin" hidden></span>Rescan files</button>
-          <button class="btn small danger" data-act="renew" title="Replace the secret code. Everyone with the old code loses access">New code</button>
-          <button class="btn small danger" data-act="del">Delete network</button>
+          <button type="button" class="btn icon more" data-more title="More" aria-label="More actions" aria-haspopup="menu" aria-expanded="false">⋮</button><span class="more-src" hidden><button class="btn small" data-act="pause"></button><button class="btn small" data-act="rescan">Rescan files</button><button class="btn small danger" data-act="renew">New code…</button><button class="btn small danger" data-act="del">Delete network…</button></span>
         </div>
         <div class="stats" style="margin-top:12px">
           <span><b data-f="count"></b> files · <b data-f="total"></b></span>
@@ -495,6 +502,51 @@ function rcSum() {
   $('#rc-all').checked = n === RC.files.length;
   ['#rc-dl', '#rc-idm', '#rc-browser'].forEach(s => $(s).disabled = !n);
 }
+// Sending files back to the sharer, when they allow it. Both sides see a change
+// within a few seconds: the app asks the sharer every few seconds while a list is open.
+let rcUp = null; // {on, send} for the open list
+let rcUpMine = null; // token sent to since the list was opened: only then is a finished send shown
+const upWatch = {}; // token -> timer while a send runs
+function rcUpRender() {
+  const box = $('#rc-up');
+  const u = RC && rcUp;
+  const s = u && u.send && (u.send.state === 'sending' || rcUpMine === RC.token) ? u.send : null;
+  box.hidden = !u || (!u.on && !(s && s.state === 'sending'));
+  if (box.hidden) return;
+  const who = RC.by || 'The sender';
+  const bar = $('#rc-up-bar');
+  bar.hidden = !s;
+  if (s) $('i', bar).style.setProperty('--p', (s.total ? Math.min(1, s.sent / s.total) : 1).toFixed(4));
+  $('#rc-up-msg').textContent = !s ? `${who} lets you send files back.`
+    : s.state === 'sending' ? `Sending ${plural(s.files, 'file', 'files')}… ${fmtBytes(s.sent)} of ${fmtBytes(s.total)}`
+    : s.state === 'done' ? `Sent ${plural(s.files, 'file', 'files')} ✓`
+    : `Sending stopped: ${s.err}`;
+  $('#rc-up-btn').disabled = !!s && s.state === 'sending';
+  $('#rc-up-btn').textContent = s && s.state !== 'sending' ? 'Send more…' : 'Send files…';
+}
+async function upPoll() {
+  if (!RC) return;
+  const tok = RC.token;
+  try { const u = await rpc('recvUpState', {code: tok}); if (RC && RC.token === tok) { rcUp = u; rcUpRender(); } } catch {}
+}
+setInterval(() => { if (RC && !document.hidden && $('#page-receive').classList.contains('on')) upPoll(); }, 4000);
+async function sendBack(tok, who) {
+  const n = await rpc('recvSend', {code: tok}).catch(e => { toast(e.message, true); return 0; });
+  if (!n) return;
+  rcUpMine = tok;
+  toast(`Sending ${plural(n, 'file', 'files')} to ${who || 'the sender'}…`);
+  clearInterval(upWatch[tok]);
+  upWatch[tok] = setInterval(async () => {
+    let u;
+    try { u = await rpc('recvUpState', {code: tok}); } catch { return; }
+    if (RC && RC.token === tok) { rcUp = u; rcUpRender(); }
+    const s = u.send;
+    if (!s || s.state === 'sending') return;
+    clearInterval(upWatch[tok]); delete upWatch[tok];
+    if (!(RC && RC.token === tok)) toast(s.state === 'done' ? `Sent ${plural(s.files, 'file', 'files')} to ${who || 'the sender'} ✓` : 'Sending stopped: ' + s.err, s.state !== 'done');
+  }, 1000);
+}
+$('#rc-up-btn').onclick = () => RC && sendBack(RC.token, RC.by);
 $('#rc-close').onclick = () => { RC = null; rcRender(); renderReceives((S && S.receives) || []); };
 $('#rc-chat').onclick = () => openRecvChat(RC.token, RC.name);
 $('#rc-all').onchange = e => { rcSel.clear(); if (e.target.checked) RC.files.forEach(f => rcSel.add(f.id)); rcRender(); };
@@ -531,6 +583,7 @@ function openMenu(btn, items) {
     b.type = 'button'; b.setAttribute('role', 'menuitem');
     b.textContent = it.label;
     if (it.danger) b.className = 'danger';
+    if (it.disabled) b.disabled = true;
     b.onclick = () => { closeMenu(false); it.run(); };
     m.append(b);
   }
@@ -539,8 +592,23 @@ function openMenu(btn, items) {
   m.style.left = Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + 'px';
   m.style.top = (r.bottom + 6 + h > innerHeight - 8 ? Math.max(8, r.top - h - 6) : r.bottom + 6) + 'px';
   menuFor = btn; btn.setAttribute('aria-expanded', 'true');
-  $('button', m).focus();
+  const first = $('button:not(:disabled)', m);
+  if (first) first.focus();
 }
+// ⋮ buttons with [data-more]: the less used actions are the hidden buttons right
+// after it, so each keeps its own handler and state (label, disabled, hidden).
+document.addEventListener('click', e => {
+  const btn = e.target.closest('[data-more]');
+  if (!btn) return;
+  const items = [];
+  $$('button', btn.nextElementSibling).forEach(b => {
+    if (b.hidden) return;
+    const danger = b.classList.contains('danger');
+    if (danger && items.length && items[items.length - 1] !== '-' && !items[items.length - 1].danger) items.push('-');
+    items.push({label: b.textContent.trim(), danger, disabled: b.disabled, run: () => b.click()});
+  });
+  openMenu(btn, items);
+});
 document.addEventListener('mousedown', e => { if (menuFor && !$('#menu').contains(e.target) && !menuFor.contains(e.target)) closeMenu(false); });
 window.addEventListener('blur', () => closeMenu(false));
 window.addEventListener('resize', () => closeMenu(false));
@@ -717,6 +785,7 @@ function renderReceives(list) {
           {label: 'Set location…', run: () => relocateRecv(c._t)},
           {label: 'Check files…', run: () => openVerify(c._t)},
           {label: 'New download link…', run: () => openRelink(c._t)},
+          {label: 'Send files to the sender…', run: () => sendBack(c._t.token, c._t.by)},
           '-',
           {label: done ? 'Remove from list' : 'Cancel download', danger: true, run: async () => {
             if (!done && !await ask('Cancel this download?', 'The unfinished parts are deleted from your PC.', 'Cancel download', true, 'Keep downloading')) return;
@@ -759,7 +828,8 @@ $('#rc-go').onclick = e => busyBtn(e.currentTarget, async () => {
   if (!v) { toast('Paste a link or a code first', true); return; }
   if (/^https?:\/\//i.test(v)) {
     const r = await rpc('recvOpen', {url: v});
-    RC = r.manifest; rcDir = null;
+    RC = r.manifest; rcDir = null; rcUp = null; rcUpMine = null;
+    upPoll();
     rcSel.clear(); RC.files.forEach(f => rcSel.add(f.id));
     $('#rc-filter').value = '';
     $('#rc-idm').hidden = !r.idm;
@@ -833,7 +903,7 @@ function renderJoined(list) {
       c = document.createElement('div');
       c.className = 'card jn-card';
       c.dataset.id = j.id;
-      c.innerHTML = `<div class="share-title"><div class="row gap"><button class="btn icon bm" data-act="bm" title="Bookmark" aria-label="Bookmark">${BM_SVG}</button><h3></h3></div><div class="row gap"><span class="pill" data-f="status"></span><button class="btn small chat-btn" data-act="chat" title="Group chat with the host and members"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>Group chat<span class="badge"></span></button><button class="btn small" data-act="refresh" title="Ask the host for the latest file list"><span class="spin" hidden></span>Refresh</button><button class="btn small" data-act="reconnect">Reconnect</button><button class="btn small danger" data-act="leave">Leave</button></div></div>
+      c.innerHTML = `<div class="share-title"><div class="row gap"><button class="btn icon bm" data-act="bm" title="Bookmark" aria-label="Bookmark">${BM_SVG}</button><h3></h3></div><div class="row gap"><span class="pill" data-f="status"></span><button class="btn small chat-btn" data-act="chat" title="Group chat with the host and members"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>Group chat<span class="badge"></span></button><button type="button" class="btn icon more" data-more title="More" aria-label="More actions" aria-haspopup="menu" aria-expanded="false">⋮</button><span class="more-src" hidden><button class="btn small" data-act="refresh">Refresh file list</button><button class="btn small" data-act="reconnect">Reconnect</button><button class="btn small danger" data-act="leave">Leave network…</button></span></div></div>
         <div class="stats" style="margin:8px 0 12px"><span>Other members <b data-f="peers"></b></span><span>You uploaded <b data-f="up"></b></span></div>
         <label class="check" style="margin-bottom:12px"><input type="checkbox" data-act="seed"><span></span>Share what I download with other members (faster for everyone)</label>
         <div class="warn" data-f="err" hidden></div>
@@ -847,7 +917,7 @@ function renderJoined(list) {
           </div>
           <div class="fb-list"></div>
         </div>
-        <div class="row between" style="margin:14px 0 8px"><b>Downloads</b><div class="row gap"><button class="btn small" data-act="openfolder">Open folder</button><button class="btn small" data-act="clear">Clear finished</button></div></div>
+        <div class="row between" style="margin:14px 0 8px"><b>Downloads</b><div class="row gap"><button type="button" class="btn icon more" data-more title="More" aria-label="More actions" aria-haspopup="menu" aria-expanded="false">⋮</button><span class="more-src" hidden><button class="btn small" data-act="openfolder">Open folder</button><button class="btn small" data-act="clear">Clear finished</button></span></div></div>
         <div class="tasks"></div>`;
       $('[data-act=leave]', c).onclick = async e => { const b = e.currentTarget; if (await ask('Leave this network?', 'You can join again with the code.', 'Leave')) busyBtn(b, async () => { await rpc('leave', {id: j.id}); await refresh(); }); };
       $('[data-act=chat]', c).onclick = () => openChat('joined', j.id, 'Group chat · ' + c._j.name, 'Host and members', 'Host');
@@ -972,8 +1042,8 @@ function visibleFiles(j) {
 
 // ------------------------------------------------------------- settings
 const THEMES = [
-  ['pitch-black', 'Default Dark', '#000', '#45e0a8', '#f5f5f4'],
   ['xp', 'Windows XP', 'linear-gradient(180deg,#0a5bd8 0 14px,#ece9d8 14px)', '#316ac5', '#2ca02c'],
+  ['pitch-black', 'Dark', '#000', '#45e0a8', '#f5f5f4'],
   ['midnight-blue', 'Midnight Blue', '#060a16', '#86adff', '#5fd4e8'],
   ['graphite', 'Graphite', '#141416', '#ece7dc', '#a8a39a'],
   ['noir-gold', 'Noir Gold', '#0b0a08', '#dcb56a', '#f0dcae'],

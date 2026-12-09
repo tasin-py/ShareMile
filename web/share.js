@@ -184,12 +184,20 @@ function upload(files) {
     const sp = e.loaded / Math.max(.001, (Date.now() - t0) / 1000);
     txt.textContent = `${p.toFixed(0)}% · ${fmt(sp)}/s`;
   };
-  x.onload = () => { txt.textContent = x.status === 200 ? `Sent ${files.length} file${files.length > 1 ? 's' : ''} ✓` : 'Upload failed'; bar.style.width = x.status === 200 ? '100%' : '0'; };
+  x.onload = () => { txt.textContent = x.status === 200 ? `Sent ${files.length} file${files.length > 1 ? 's' : ''} ✓` : x.status === 403 ? 'The sharer turned off sending files back' : 'Upload failed'; bar.style.width = x.status === 200 ? '100%' : '0'; };
   x.onerror = () => { txt.textContent = 'Upload failed. Connection lost'; };
   x.open('POST', base + 'up');
   x.send(fd);
 }
 $('#up-input').onchange = e => upload([...e.target.files]);
+// The sharer can turn sending back on or off at any time: follow it.
+setInterval(async () => {
+  if (!D || document.hidden) return;
+  try {
+    const r = await fetch(base + 'up', {cache: 'no-store'});
+    if (r.ok) { D.allowUpload = (await r.json()).on; $('#upload').hidden = !D.allowUpload; }
+  } catch {}
+}, 5000);
 const drop = $('#drop');
 ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
 ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));

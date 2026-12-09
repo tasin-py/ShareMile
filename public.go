@@ -249,7 +249,7 @@ func handleShare(w http.ResponseWriter, r *http.Request) {
 	}
 	switch parts[1] {
 	case "api":
-		writeJSON(w, map[string]any{"name": s.Name, "files": s.Files, "total": s.Total, "allowUpload": s.AllowUpload, "app": appName, "version": appVersion, "by": userName()})
+		writeJSON(w, map[string]any{"name": s.Name, "files": s.Files, "total": s.Total, "allowUpload": s.allowUp.Load(), "app": appName, "version": appVersion, "by": userName()})
 	case "f", "t":
 		if len(parts) < 3 {
 			http.NotFound(w, r)
@@ -408,7 +408,12 @@ func serveZip(w http.ResponseWriter, r *http.Request, s *Share) {
 }
 
 func handleUpload(w http.ResponseWriter, r *http.Request, s *Share) {
-	if !s.AllowUpload {
+	if r.Method == http.MethodGet {
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, map[string]any{"on": s.allowUp.Load()})
+		return
+	}
+	if !s.allowUp.Load() {
 		http.Error(w, "Uploads are not allowed for this share", http.StatusForbidden)
 		return
 	}

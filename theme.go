@@ -25,7 +25,7 @@ func savedTheme() string {
 	t := cfg.Theme
 	cfgMu.Unlock()
 	if _, ok := themeBG[t]; !ok {
-		return "pitch-black"
+		return "xp"
 	}
 	return t
 }
@@ -35,7 +35,7 @@ func savedTheme() string {
 // window it also shows the XP title bar from the start.
 func themedPage(b []byte) []byte {
 	t := savedTheme()
-	b = bytes.Replace(b, []byte(`<html lang="en" data-theme="pitch-black">`), []byte(`<html lang="en" data-theme="`+t+`">`), 1)
+	b = bytes.Replace(b, []byte(`<html lang="en" data-theme="xp">`), []byte(`<html lang="en" data-theme="`+t+`">`), 1)
 	if t == "xp" && runtime.GOOS == "windows" && guiActive() {
 		b = bytes.Replace(b, []byte(`<body>`), []byte(`<body class="xp-chrome">`), 1)
 		b = bytes.Replace(b, []byte(`<div class="xpbar" id="xpbar" hidden>`), []byte(`<div class="xpbar" id="xpbar">`), 1)

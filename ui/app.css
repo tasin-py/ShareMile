@@ -255,6 +255,8 @@ small{color:var(--muted);display:block;margin-top:6px;font-size:12px}
 .modal-in .pathin input{text-align:left}
 .modal-actions{display:flex;justify-content:flex-end;gap:10px}
 .welcome.ask{z-index:90}
+.up-check{margin-top:10px}
+.rc-up{margin-top:14px;padding-top:12px;border-top:1px solid var(--line);display:grid;gap:8px}
 .ask-in{width:min(460px,92vw)}
 .ask-in h2{font-size:18px}
 #ask-msg{white-space:pre-line;overflow-wrap:anywhere}
