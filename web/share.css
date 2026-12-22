@@ -34,6 +34,7 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .drop{display:flex;align-items:center;gap:14px;border:1.5px dashed var(--line);border-radius:14px;padding:16px 18px;cursor:pointer;background:var(--card);transition:border-color .2s}
 .drop:hover,.drop.over{border-color:var(--acc)}
 .drop input{display:none}
+.up-dir{margin-top:10px}
 .drop svg{width:26px;height:26px;color:var(--acc)}
 .up-prog{display:flex;align-items:center;gap:12px;margin-top:10px;font-size:13px}
 .up-prog .num{min-width:160px;text-align:right}

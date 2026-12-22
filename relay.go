@@ -103,7 +103,18 @@ func setRelayFor(gen int64, state, u, e string) {
 	}
 }
 
-func startRelay() {
+// Cloudflare sometimes takes minutes to publish a new relay address. The link is
+// shown only once the address can be found; until then the relay counts as
+// starting. An address that never appears is replaced by a new relay.
+const (
+	relayPublishWait = 6 * time.Minute
+	relayTries       = 3
+	relayWaitNote    = "Waiting for Cloudflare to publish the relay address. This usually takes seconds, but can take a few minutes…"
+)
+
+func startRelay() { startRelayTry(1) }
+
+func startRelayTry(try int) {
 	stopRelay()
 	relayMu.Lock()
 	gen := relayGen
@@ -175,9 +186,21 @@ func startRelay() {
 		select {
 		case u := <-found:
 			// Publish the link only once public DNS knows the new address, so
-			// receivers' ISPs don't cache "does not exist" for it.
-			if h, err := url.Parse(u); err == nil {
-				waitPublicDNS(h.Hostname(), 25*time.Second)
+			// receivers never get a link that doesn't open (and their ISPs don't
+			// cache "does not exist" for it).
+			setRelayFor(gen, "starting", "", relayWaitNote)
+			h, err := url.Parse(u)
+			if err != nil || !relayPublished(gen, h.Hostname()) {
+				if !relayCurrent(gen) {
+					break // turned off or restarted meanwhile
+				}
+				if try < relayTries {
+					go startRelayTry(try + 1) // stops this one and asks for a new address
+				} else {
+					setRelayFor(gen, "error", "", "Cloudflare didn't publish the relay address. Their free relay may be having trouble right now.")
+					cmd.Process.Kill()
+				}
+				break
 			}
 			setRelayFor(gen, "on", u, "")
 		case msg := <-ended:
@@ -213,6 +236,18 @@ func relayErrText(line string) string {
 		line = line[:160] + "…"
 	}
 	return line
+}
+
+// relayPublished waits until public DNS finds host, giving up when the relay is
+// stopped or restarted, or after relayPublishWait.
+func relayPublished(gen int64, host string) bool {
+	deadline := time.Now().Add(relayPublishWait)
+	for time.Now().Before(deadline) && relayCurrent(gen) {
+		if waitPublicDNS(host, 10*time.Second) {
+			return true
+		}
+	}
+	return false
 }
 
 func stopRelay() {

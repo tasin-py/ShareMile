@@ -521,7 +521,7 @@ function rcUpRender() {
     : s.state === 'sending' ? `Sending ${plural(s.files, 'file', 'files')}… ${fmtBytes(s.sent)} of ${fmtBytes(s.total)}`
     : s.state === 'done' ? `Sent ${plural(s.files, 'file', 'files')} ✓`
     : `Sending stopped: ${s.err}`;
-  $('#rc-up-btn').disabled = !!s && s.state === 'sending';
+  $('#rc-up-btn').disabled = $('#rc-up-dir').disabled = !!s && s.state === 'sending';
   $('#rc-up-btn').textContent = s && s.state !== 'sending' ? 'Send more…' : 'Send files…';
 }
 async function upPoll() {
@@ -530,8 +530,8 @@ async function upPoll() {
   try { const u = await rpc('recvUpState', {code: tok}); if (RC && RC.token === tok) { rcUp = u; rcUpRender(); } } catch {}
 }
 setInterval(() => { if (RC && !document.hidden && $('#page-receive').classList.contains('on')) upPoll(); }, 4000);
-async function sendBack(tok, who) {
-  const n = await rpc('recvSend', {code: tok}).catch(e => { toast(e.message, true); return 0; });
+async function sendBack(tok, who, folders) {
+  const n = await rpc('recvSend', {code: tok, folders: !!folders}).catch(e => { toast(e.message, true); return 0; });
   if (!n) return;
   rcUpMine = tok;
   toast(`Sending ${plural(n, 'file', 'files')} to ${who || 'the sender'}…`);
@@ -547,6 +547,7 @@ async function sendBack(tok, who) {
   }, 1000);
 }
 $('#rc-up-btn').onclick = () => RC && sendBack(RC.token, RC.by);
+$('#rc-up-dir').onclick = () => RC && sendBack(RC.token, RC.by, true);
 $('#rc-close').onclick = () => { RC = null; rcRender(); renderReceives((S && S.receives) || []); };
 $('#rc-chat').onclick = () => openRecvChat(RC.token, RC.name);
 $('#rc-all').onchange = e => { rcSel.clear(); if (e.target.checked) RC.files.forEach(f => rcSel.add(f.id)); rcRender(); };
@@ -786,6 +787,7 @@ function renderReceives(list) {
           {label: 'Check files…', run: () => openVerify(c._t)},
           {label: 'New download link…', run: () => openRelink(c._t)},
           {label: 'Send files to the sender…', run: () => sendBack(c._t.token, c._t.by)},
+          {label: 'Send a folder to the sender…', run: () => sendBack(c._t.token, c._t.by, true)},
           '-',
           {label: done ? 'Remove from list' : 'Cancel download', danger: true, run: async () => {
             if (!done && !await ask('Cancel this download?', 'The unfinished parts are deleted from your PC.', 'Cancel download', true, 'Keep downloading')) return;
@@ -1132,7 +1134,7 @@ function renderSettings(s) {
   $('#set-pause').textContent = s.paused ? 'Resume sharing' : 'Pause sharing';
   $('#paused-bar').hidden = !s.paused;
   if (!c.chatName && $('#welcome').hidden && !welcomeDone) { $('#welcome').hidden = false; setTimeout(() => $('#welcome-name').focus(), 50); }
-  const rs = {off: 'Off', downloading: 'Downloading helper…', starting: 'Starting…', on: 'On: ' + n.relayURL, error: n.relayErr || 'Error'}[n.relayState] || n.relayState;
+  const rs = {off: 'Off', downloading: 'Downloading helper…', starting: n.relayErr || 'Starting…', on: 'On: ' + n.relayURL, error: n.relayErr || 'Error'}[n.relayState] || n.relayState;
   $('#relay-state').textContent = rs;
   $('#relay-btn').textContent = ['on', 'starting', 'downloading'].includes(n.relayState) ? 'Turn relay off' : 'Turn relay on';
   if (document.documentElement.dataset.theme !== c.theme) applyTheme(c.theme);

@@ -169,11 +169,13 @@ document.addEventListener('keydown', e => {
 });
 
 // ---- upload back to sharer
+// Files from a folder keep their place in it ("Holiday/day 1/a.jpg"), so the
+// sharer gets the same folder.
 function upload(files) {
   if (!files.length) return;
   const fd = new FormData();
   let total = 0;
-  for (const f of files) { fd.append('file', f, f.name); total += f.size; }
+  for (const f of files) { fd.append('file', f, f._rel || f.webkitRelativePath || f.name); total += f.size; }
   const x = new XMLHttpRequest();
   const prog = $('#up-prog'), bar = $('#up-prog .bar i'), txt = $('#up-txt');
   prog.hidden = false;
@@ -189,7 +191,33 @@ function upload(files) {
   x.open('POST', base + 'up');
   x.send(fd);
 }
-$('#up-input').onchange = e => upload([...e.target.files]);
+$('#up-input').onchange = e => { upload([...e.target.files]); e.target.value = ''; };
+if ('webkitdirectory' in document.createElement('input') && !/Android|iPhone|iPad/i.test(navigator.userAgent)) {
+  $('#up-dir-row').hidden = false;
+  $('#up-dir-btn').onclick = () => $('#up-dir').click();
+  $('#up-dir').onchange = e => { upload([...e.target.files]); e.target.value = ''; };
+}
+// Dropped folders are read entry by entry; plain files go as they are.
+async function dropped(dt) {
+  const entries = [...(dt.items || [])].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  if (!entries.length) return [...dt.files];
+  const out = [];
+  const walk = async (en, path) => {
+    if (en.isFile) {
+      const f = await new Promise((ok, no) => en.file(ok, no)).catch(() => null);
+      if (f) { f._rel = path + f.name; out.push(f); }
+    } else if (en.isDirectory) {
+      const rd = en.createReader();
+      for (;;) { // readEntries hands them out in batches
+        const batch = await new Promise((ok, no) => rd.readEntries(ok, no)).catch(() => []);
+        if (!batch.length) break;
+        for (const c of batch) await walk(c, path + en.name + '/');
+      }
+    }
+  };
+  for (const en of entries) await walk(en, '');
+  return out;
+}
 // The sharer can turn sending back on or off at any time: follow it.
 setInterval(async () => {
   if (!D || document.hidden) return;
@@ -201,7 +229,7 @@ setInterval(async () => {
 const drop = $('#drop');
 ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
 ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
-drop.addEventListener('drop', e => upload([...e.dataTransfer.files]));
+drop.addEventListener('drop', e => { dropped(e.dataTransfer).then(upload); });
 
 // ---- chat with the sharer
 const chatKey = (() => {

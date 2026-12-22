@@ -259,6 +259,9 @@ func methodStatus(method string) string {
 		case "error":
 			return "The relay failed to start: " + n.RelayErr
 		}
+		if n.RelayState == "starting" && n.RelayErr != "" {
+			return n.RelayErr + " The code updates when it's ready."
+		}
 		return "Starting the relay… The code updates when it's ready."
 	case "public":
 		if n.PublicIP == "" {

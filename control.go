@@ -176,7 +176,7 @@ func callRPC(method string, a rpcArgs) (any, error) {
 	case "recvUpState":
 		return recvUpState(a.Code)
 	case "recvSend":
-		return recvSend(a.Code, a.Paths)
+		return recvSend(a.Code, a.Paths, a.Folders)
 	case "stopShare":
 		stopShare(a.ID)
 		go syncExposure()

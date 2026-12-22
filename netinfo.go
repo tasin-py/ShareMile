@@ -387,7 +387,11 @@ func endpoints() []Endpoint {
 	case n.RelayURL != "":
 		eps = append(eps, Endpoint{"relay", "Relay", n.RelayURL, relayNote})
 	case n.RelayState == "starting" || n.RelayState == "downloading":
-		eps = append(eps, Endpoint{"relay", "Relay", "", "Starting the relay. This takes a few seconds…"})
+		note := "Starting the relay. This takes a few seconds…"
+		if n.RelayErr != "" {
+			note = n.RelayErr
+		}
+		eps = append(eps, Endpoint{"relay", "Relay", "", note})
 	case n.RelayState == "error":
 		eps = append(eps, Endpoint{"relay", "Relay", "", n.RelayErr + " Turn it on again in Settings → Relay."})
 	}

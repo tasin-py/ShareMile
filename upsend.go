@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"mime/multipart"
 	"net/http"
 	"os"
@@ -88,8 +89,51 @@ func (p progressReader) Read(b []byte) (int, error) {
 	return n, err
 }
 
-// recvSend uploads files to the sharer in the background.
-func recvSend(token string, paths []string) (int, error) {
+// upItem is one file to send: where it is here and the name the sharer saves it
+// under ("Holiday/day 1/a.jpg" for a file inside a picked folder).
+type upItem struct{ path, rel string }
+
+// collectUp turns picked files and folders into the files to send. Folders keep
+// their layout; links and other special files are skipped.
+func collectUp(paths []string) (items []upItem, total int64) {
+	for _, p := range paths {
+		fi, err := os.Stat(p)
+		if err != nil {
+			continue
+		}
+		if fi.Mode().IsRegular() {
+			items = append(items, upItem{p, filepath.Base(p)})
+			total += fi.Size()
+			continue
+		}
+		if !fi.IsDir() {
+			continue
+		}
+		root := filepath.Clean(p)
+		top := filepath.Base(root)
+		filepath.WalkDir(root, func(fp string, d fs.DirEntry, err error) error {
+			if err != nil || !d.Type().IsRegular() {
+				return nil // unreadable entries, folders, links: skip
+			}
+			info, err := d.Info()
+			if err != nil {
+				return nil
+			}
+			rel, err := filepath.Rel(root, fp)
+			if err != nil {
+				return nil
+			}
+			items = append(items, upItem{fp, top + "/" + filepath.ToSlash(rel)})
+			total += info.Size()
+			return nil
+		})
+	}
+	return
+}
+
+// recvSend uploads files (and folders, when folders is set and nothing was given)
+// to the sharer in the background.
+func recvSend(token string, paths []string, folders bool) (int, error) {
 	base, err := senderBase(token)
 	if err != nil {
 		return 0, err
@@ -98,20 +142,17 @@ func recvSend(token string, paths []string) (int, error) {
 		return 0, errors.New("the sender hasn't allowed files to be sent back. Ask them to tick \"Let receivers send files back to me\"")
 	}
 	if len(paths) == 0 {
-		if paths, err = pickPaths(false, "Choose files to send"); err != nil || len(paths) == 0 {
+		title := "Choose files to send"
+		if folders {
+			title = "Choose folders to send"
+		}
+		if paths, err = pickPaths(folders, title); err != nil || len(paths) == 0 {
 			return 0, err
 		}
 	}
-	var files []string
-	var total int64
-	for _, p := range paths {
-		if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() {
-			files = append(files, p)
-			total += fi.Size()
-		}
-	}
+	files, total := collectUp(paths)
 	if len(files) == 0 {
-		return 0, errors.New("pick one or more files (folders can't be sent back)")
+		return 0, errors.New("there are no files to send in what you picked")
 	}
 	upMu.Lock()
 	if u := upSends[token]; u != nil && u.State == "sending" {
@@ -126,13 +167,13 @@ func recvSend(token string, paths []string) (int, error) {
 		pr, pw := io.Pipe()
 		mw := multipart.NewWriter(pw)
 		go func() {
-			for _, p := range files {
-				f, err := os.Open(p)
+			for _, it := range files {
+				f, err := os.Open(it.path)
 				if err != nil {
 					pw.CloseWithError(err)
 					return
 				}
-				part, err := mw.CreateFormFile("f", filepath.Base(p))
+				part, err := mw.CreateFormFile("f", it.rel)
 				if err == nil {
 					_, err = io.Copy(part, progressReader{f, u})
 				}

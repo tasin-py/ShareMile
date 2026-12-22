@@ -13,6 +13,7 @@ import (
 	_ "image/png"
 	"io"
 	"mime"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/url"
@@ -430,7 +431,8 @@ func handleUpload(w http.ResponseWriter, r *http.Request, s *Share) {
 	os.MkdirAll(dir, 0o755)
 	bp := bufPool.Get().(*[]byte)
 	defer bufPool.Put(bp)
-	var saved []string
+	var saved []string            // single files and sent folders, for the sharer's list
+	tops := map[string]string{} // sent folder name -> where it is saved
 	for {
 		part, err := mr.NextPart()
 		if err == io.EOF {
@@ -440,10 +442,30 @@ func handleUpload(w http.ResponseWriter, r *http.Request, s *Share) {
 			http.Error(w, "Upload interrupted", http.StatusBadRequest)
 			return
 		}
-		if part.FileName() == "" {
+		segs := uploadSegs(part)
+		if len(segs) == 0 {
 			continue
 		}
-		dst := uniquePath(filepath.Join(dir, safeName(filepath.Base(part.FileName()))))
+		var dst string
+		if len(segs) == 1 {
+			dst = uniquePath(filepath.Join(dir, segs[0]))
+			saved = append(saved, dst)
+		} else {
+			// A file inside a sent folder. The folder is saved next to earlier
+			// ones as "Name (2)" when the name is taken, so uploads never mix.
+			top, ok := tops[segs[0]]
+			if !ok {
+				top = uniqueDir(filepath.Join(dir, segs[0]))
+				tops[segs[0]] = top
+				saved = append(saved, top)
+			}
+			sub := filepath.Join(append([]string{top}, segs[1:len(segs)-1]...)...)
+			if os.MkdirAll(sub, 0o755) != nil {
+				http.Error(w, "Cannot save file", http.StatusInternalServerError)
+				return
+			}
+			dst = uniquePath(filepath.Join(sub, segs[len(segs)-1]))
+		}
 		out, err := os.Create(dst + ".part")
 		if err != nil {
 			http.Error(w, "Cannot save file", http.StatusInternalServerError)
@@ -457,12 +479,48 @@ func handleUpload(w http.ResponseWriter, r *http.Request, s *Share) {
 			return
 		}
 		os.Rename(dst+".part", dst)
-		saved = append(saved, dst)
 	}
 	s.recvMu.Lock()
 	s.Received = append(s.Received, saved...)
 	s.recvMu.Unlock()
 	writeJSON(w, map[string]any{"saved": len(saved)})
+}
+
+// uploadSegs reads the name an uploaded file was sent under, as safe path parts.
+// Part.FileName keeps only the last part, so the header is read directly: a file
+// from a sent folder arrives as "Folder/sub/file.txt".
+func uploadSegs(part *multipart.Part) []string {
+	_, params, err := mime.ParseMediaType(part.Header.Get("Content-Disposition"))
+	if err != nil || params["filename"] == "" {
+		if n := part.FileName(); n != "" {
+			return []string{safeName(n)}
+		}
+		return nil
+	}
+	var segs []string
+	for _, p := range strings.FieldsFunc(params["filename"], func(r rune) bool { return r == '/' || r == '\\' }) {
+		if p == "." || p == ".." || strings.TrimSpace(p) == "" {
+			continue
+		}
+		segs = append(segs, safeName(p))
+	}
+	if len(segs) > 40 { // absurdly deep: keep the folder and the file name
+		segs = []string{segs[0], segs[len(segs)-1]}
+	}
+	return segs
+}
+
+// uniqueDir picks a folder name that isn't taken yet: "Photos", "Photos (2)"...
+func uniqueDir(p string) string {
+	if _, err := os.Lstat(p); os.IsNotExist(err) {
+		return p
+	}
+	for i := 2; ; i++ {
+		c := p + " (" + itoa(i) + ")"
+		if _, err := os.Lstat(c); os.IsNotExist(err) {
+			return c
+		}
+	}
 }
 
 func safeName(n string) string {

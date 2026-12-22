@@ -57,7 +57,7 @@ It has two modes:
 | Receiver needs | Only a browser (phone or PC) | The ShareMile app + the secret code |
 | How they get in | Link or QR code | `SM-XXXXX-…` secret code |
 | Picks files | Preview, download one, a folder, a selection, or everything as a ZIP | Browse, search, tick what you want |
-| Extra | They can send files back to you, from the browser or the ShareMile app. Turn it on or off any time, even while sharing | A swarm: members who have a file help send it to others, and every piece is hash-checked ([how it works](#how-share-network-works-the-swarm)) |
+| Extra | They can send files and whole folders back to you, from the browser or the ShareMile app. Turn it on or off any time, even while sharing | A swarm: members who have a file help send it to others, and every piece is hash-checked ([how it works](#how-share-network-works-the-swarm)) |
 
 ## How Share Network works (the swarm)
 
@@ -319,22 +319,26 @@ Requirements: Go 1.27+, [Inno Setup 6](https://jrsoftware.org/isinfo.php) (for t
 ```powershell
 git clone https://github.com/tasin-py/ShareMile
 cd ShareMile
-.\build.ps1 -Version 2.0.4
+.\build.ps1 -Version 2.0.5
 ```
-Output: `dist\ShareMile-Portable.exe`, `dist\ShareMile-Setup.exe`, plus a copy in `builds\v2.0.4\`. Each version gets its own folder and older ones are never overwritten.
+Output: `dist\ShareMile-Portable.exe`, `dist\ShareMile-Setup.exe`, plus a copy in `builds\v2.0.5\`. Each version gets its own folder and older ones are never overwritten.
 
 **Linux** (on Ubuntu 24.04 or newer; needs `gcc`, `pkg-config`, `libgtk-3-dev` and `libwebkit2gtk-4.1-dev`):
 
 ```sh
-packaging/linux/build-linux.sh 2.0.4
+packaging/linux/build-linux.sh 2.0.5
 ```
-Output: `dist/ShareMile-linux-amd64.tar.gz` (the program, `install.sh`, `uninstall.sh`), plus a copy in `builds/v2.0.4/`.
+Output: `dist/ShareMile-linux-amd64.tar.gz` (the program, `install.sh`, `uninstall.sh`), plus a copy in `builds/v2.0.5/`.
 
 Run tests: `go test ./...`. To run a second instance for testing: `ShareMile.exe --data C:\temp\profile2 --port 8760`.
 
 ## Changelog
 
 ```text
+v2.0.5 (2026-12-23)
+- New: receivers can send whole folders back, not only files. In the app, press **Send a folder…** (or **Send a folder to the sender…** in a download's ⋮ menu). On the browser page, press **Send a folder…** or drop folders onto the box. The sharer gets the same folders and subfolders in their Received folder; a folder whose name is already there is saved as "Name (2)".
+- Fixed: a new relay link could fail to open for a few minutes after ShareMile started. Cloudflare sometimes takes minutes to publish a new relay address, and the app showed the link after 25 seconds anyway. Now the relay shows "Waiting for Cloudflare to publish the relay address…" and the link (and a Relay network code) appears only once it really works. If the address still isn't there after 6 minutes, ShareMile asks for a new one, up to 3 times.
+
 v2.0.4 (2026-12-09)
 - New: receivers can send files back from the ShareMile app too, not only from the browser. Paste the link on the Receive page and, if the sharer allows it, press **Send files…**. After a download has started, it is in that download's ⋮ menu as **Send files to the sender…**. Progress shows as it goes.
 - New: each running share has a **Let receivers send files back to me** tick, so the sharer can turn sending back on or off at any time. The receiver's app and the browser page follow the change within a few seconds.
